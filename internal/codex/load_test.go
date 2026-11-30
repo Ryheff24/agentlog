@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -318,5 +319,57 @@ func TestDiscoverFollowsLinkedSessionFolders(t *testing.T) {
 	want := filepath.Join(home, "sessions", "2026", "09", "15", filepath.Base(first))
 	if len(ss) != 2 || files[threadID] != want || files[childID] == "" {
 		t.Fatalf("threads = %v, want both, %s spelt %s", files, threadID, want)
+	}
+}
+
+// A long command logged by both streams is one call. The streams are
+// compared on the start of what was run, so a long one still pairs.
+func TestLongCommandLoggedByBothStreamsAppearsOnce(t *testing.T) {
+	cmd := "go test ./... -run 'TestDiscover|TestLoad'" + strings.Repeat(" -count=1", 50)
+	args, _ := json.Marshal(map[string]any{"cmd": cmd})
+	tr := loadRecs(t,
+		responseItem(1, map[string]any{"type": "function_call", "name": "exec_command", "call_id": "c1", "arguments": string(args)}),
+		item(2, map[string]any{"type": "CommandExecution", "command": []string{"/bin/zsh", "-lc", cmd}, "exit_code": 0, "status": "completed", "aggregated_output": "ok"}),
+		responseItem(2, map[string]any{"type": "function_call_output", "call_id": "c1", "output": "Process exited with code 0\nOutput:\nok"}),
+	)
+	if got := kinds(tr); got != "tool" {
+		t.Fatalf("kinds = %q, want the command once", got)
+	}
+	if e := tr.Events[0]; e.Input != cmd || e.Output != "ok" || e.Pending {
+		t.Errorf("command = input %q output %q pending %v", e.Input, e.Output, e.Pending)
+	}
+}
+
+// The logs are where the harness itself keeps them: $CODEX_HOME when it is set, or
+// ~/.codex.
+func TestNewFindsTheHarnessHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	if got := New().Home; got != filepath.Join(home, ".codex") {
+		t.Errorf("Home = %q, want ~/.codex", got)
+	}
+	t.Setenv("CODEX_HOME", "/elsewhere")
+	if got := New().Home; got != "/elsewhere" {
+		t.Errorf("Home = %q, want $CODEX_HOME", got)
+	}
+}
+
+// An MCP call with long arguments, logged by both streams, is one call: the
+// streams are compared on the start of what was asked.
+func TestLongMCPCallLoggedByBothStreamsAppearsOnce(t *testing.T) {
+	query := "select id, title, body from sessions where " + strings.Repeat("title like '%parser%' or ", 20) + "false"
+	args, _ := json.Marshal(map[string]any{"sql": query})
+	tr := loadRecs(t,
+		responseItem(1, map[string]any{"type": "function_call", "name": "mcp__db__query", "call_id": "c1", "arguments": string(args)}),
+		item(2, map[string]any{"type": "McpToolCall", "server": "db", "tool": "query", "status": "completed", "arguments": map[string]any{"sql": query},
+			"result": map[string]any{"content": []map[string]any{{"type": "text", "text": "3 rows"}}}}),
+		responseItem(2, map[string]any{"type": "function_call_output", "call_id": "c1", "output": "3 rows"}),
+	)
+	if got := kinds(tr); got != "tool" {
+		t.Fatalf("kinds = %q, want the call once", got)
+	}
+	if e := tr.Events[0]; e.Output != "3 rows" || e.Pending {
+		t.Errorf("call = output %q pending %v", e.Output, e.Pending)
 	}
 }

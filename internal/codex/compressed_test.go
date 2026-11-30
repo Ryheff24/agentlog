@@ -2,6 +2,7 @@ package codex
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -170,5 +171,51 @@ func TestStartFromName(t *testing.T) {
 		if want == "fallback" && !got.Equal(fallback) || want != "fallback" && got.Format(time.DateTime) != want {
 			t.Errorf("startFromName(%q) = %v, want %s", name, got, want)
 		}
+	}
+}
+
+// A compressed page cut short, read while Codex was still writing it or
+// copied half-way, opens fine and then ends early. Reading it is an error
+// that names the file, not a thread that silently stops part way.
+func TestTruncatedCompressedRolloutIsReported(t *testing.T) {
+	home := t.TempDir()
+	recs := []rec{meta(threadID, nil)}
+	for i := range 400 {
+		recs = append(recs, prompt(float64(i+1), strings.Repeat("port the parser ", 30)))
+	}
+	path := writeRollout(t, home, "rollout-2026-09-15T14-00-00-"+threadID+".jsonl", recs)
+	zst := compress(t, path)
+	b, err := os.ReadFile(zst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) < 140<<10 {
+		t.Fatalf("frame of %d bytes is one block; the cut has to fall after the first", len(b))
+	}
+	if err := os.WriteFile(zst, b[:len(b)-100], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := discover(t, home, transcript.Query{})[threadID]
+	if s == nil {
+		t.Fatal("the thread is not listed")
+	}
+	if _, err := (&Provider{}).Load(s, transcript.Load{}); err == nil || !strings.Contains(err.Error(), zst) {
+		t.Errorf("Load() error = %v, want one naming %s", err, zst)
+	}
+}
+
+// Only rollouts are threads: whatever else is in the sessions folder is left
+// alone.
+func TestDiscoverIgnoresFilesThatAreNotRollouts(t *testing.T) {
+	home := t.TempDir()
+	thread(t, home)
+	dir := filepath.Join(home, "sessions", "2026", "09", "15")
+	for _, name := range []string{".DS_Store", "notes.jsonl", "rollout-2026-09-15T14-00-00-" + childID + ".json"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := discover(t, home, transcript.Query{}); len(got) != 1 || got[threadID] == nil {
+		t.Errorf("threads = %v, want only %s", got, threadID)
 	}
 }

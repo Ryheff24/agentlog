@@ -104,3 +104,48 @@ func TestRedactCapsArrays(t *testing.T) {
 		t.Errorf("kept %d items, want %d", len(got.Content), maxItems)
 	}
 }
+
+// What real records carry beyond words: times, counts that are zero, paths
+// whose extension is not a plain word, and text too long to spell out. Each
+// keeps only what a reader could branch on.
+func TestRedactKeepsOnlyTheFormOfValues(t *testing.T) {
+	raw := `{
+		"type": "tool_result",
+		"timestamp": "2026-11-29T19:47:03.512Z",
+		"exit_code": 0,
+		"duration_ms": 1830,
+		"filePath": "/Users/someone/notes/draft.v-2",
+		"backup": "/Users/someone/notes/archive.verylongextension",
+		"output": "` + strings.Repeat("secret ", 1000) + `"
+	}`
+	var got map[string]any
+	if err := json.Unmarshal(Redact([]byte(raw)), &got); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"timestamp":   "2026-01-01T00:00:00.000Z",
+		"exit_code":   float64(0), // zero stays zero: success and a count of nothing read differently
+		"duration_ms": float64(1),
+		"filePath":    "/Users/me/project/file", // ".v-2" is not an extension a reader branches on
+		"backup":      "/Users/me/project/file",
+		"output":      "text-6kb",
+	} {
+		if got[key] != want {
+			t.Errorf("%s = %#v, want %#v", key, got[key], want)
+		}
+	}
+}
+
+// A record's name is its type names outermost first, and side by side in
+// order of where they sit, however the writer ordered the keys. A Claude tool
+// result carries one type in its message and another in its result.
+func TestOfNamesTypesTheSameWhateverTheKeyOrder(t *testing.T) {
+	for _, raw := range []string{
+		`{"type":"user","message":{"type":"message"},"toolUseResult":{"type":"text"}}`,
+		`{"toolUseResult":{"type":"text"},"message":{"type":"message"},"type":"user"}`,
+	} {
+		if s := Of("claude", "", []byte(raw)); s.Type != "user:message:text" {
+			t.Errorf("Of(%s).Type = %q, want user:message:text", raw, s.Type)
+		}
+	}
+}

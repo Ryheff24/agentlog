@@ -424,3 +424,31 @@ func TestDiscoverFollowsALinkedSessionFolder(t *testing.T) {
 		t.Fatalf("Discover() = %v, %v; want the linked session", ss, err)
 	}
 }
+
+// The logs are where the harness itself keeps them: $COPILOT_HOME when it is set, or
+// ~/.copilot.
+func TestNewFindsTheHarnessHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("COPILOT_HOME", "")
+	if got := New().Home; got != filepath.Join(home, ".copilot") {
+		t.Errorf("Home = %q, want ~/.copilot", got)
+	}
+	t.Setenv("COPILOT_HOME", "/elsewhere")
+	if got := New().Home; got != "/elsewhere" {
+		t.Errorf("Home = %q, want $COPILOT_HOME", got)
+	}
+}
+
+// A turn that failed on a usage limit is why the session stopped, and is
+// tagged so, as a session error saying the same is.
+func TestLoadTagsATurnThatFailedOnAUsageLimit(t *testing.T) {
+	home := t.TempDir()
+	path := writeEvents(t, home, []map[string]any{
+		{"type": "model.turn_failed", "data": map[string]any{"kind": "turn_failed", "error": "You've hit your usage limit. Upgrade or try again later."}},
+	})
+	tr := load(t, home, path)
+	if len(tr.Events) != 1 || tr.Events[0].Tag != transcript.TagUsageLimit {
+		t.Fatalf("events = %+v, want one failed turn tagged as a usage limit", tr.Events)
+	}
+}
