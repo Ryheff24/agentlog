@@ -395,6 +395,16 @@ fails if the total or any package fell below the baseline. After adding tests,
 with tests of real behaviour: a line that no real case reaches is a candidate
 for deletion, not for a test written only to run it.
 
+The numbers are the same on every machine. The script runs the suite with
+`-short`, which leaves out the tests that read this machine's own logs
+(`TestTodaysLogsAreRead`, `TestNumbersSurviveAppend`), and points each harness
+at an empty home. A case that only real logs reached is a fixture waiting to
+be written. Those tests still run in a plain `go test ./...`, where a
+harness's new record shape fails loudly. If any test fails, the script
+measures nothing: it says so and prints the failures, so a check can't pass on
+a half-run suite. It needs nothing written outside `$TMPDIR`, so it runs in an
+agent's sandbox.
+
 A bare `agentlog` and `agentlog --help` are the first screens every agent
 reads, and the maintainer placed each line by hand. `TestScreens` pins both,
 as the test world prints them, in `internal/app/testdata/screens`. A change
