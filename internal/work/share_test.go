@@ -207,3 +207,45 @@ func TestReserveAppliesTheShare(t *testing.T) {
 		t.Errorf("Reserve(0) = %d, want the default (3 from %s)", got, jobsEnv)
 	}
 }
+
+// A claims directory someone else could steer, here a link planted where the
+// cache directory goes, is never written into: the claim goes to the next
+// directory, and nothing lands where the link points.
+func TestShareSkipsAClaimsDirThatIsNotPrivate(t *testing.T) {
+	cache, tmp := isolate(t)
+	elsewhere := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(cache), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, cache); err != nil {
+		t.Fatal(err)
+	}
+	got, release := Share(3)
+	defer release()
+	if got != 3 {
+		t.Errorf("Share(3) = %d, want 3", got)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, strconv.Itoa(os.Getpid()))); err != nil {
+		t.Errorf("no claim in the fallback dir: %v", err)
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Errorf("wrote %d files through the planted link", len(entries))
+	}
+}
+
+// What can't be read is not counted: a claims directory that is gone, and a
+// live process's claim that is not a file (another run between creating and
+// writing it, or something left behind).
+func TestHeldCountsNothingItCannotRead(t *testing.T) {
+	if got := held(filepath.Join(t.TempDir(), "gone")); got != 0 {
+		t.Errorf("held(missing dir) = %d, want 0", got)
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, strconv.Itoa(os.Getppid())), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "1", "2") // pid 1 is always running, and its claim counts
+	if got := held(dir); got != 2 {
+		t.Errorf("held = %d, want 2: only the claim that could be read", got)
+	}
+}
