@@ -218,3 +218,53 @@ func TestMergeKeepsWhatEachPartKnows(t *testing.T) {
 		t.Error("merge changed its inputs")
 	}
 }
+
+// Under WSL a project's folder in ~/.claude/projects can be a link into the
+// Windows profile, so Claude Code in Windows and in WSL share one history.
+// The sessions behind the link are listed, with their subagents, and a folder
+// listed both through a link and under its own name is read once.
+func TestDiscoverFollowsALinkedProjectFolder(t *testing.T) {
+	home := t.TempDir()
+	windows := filepath.Join(t.TempDir(), "projects")
+	proj := filepath.Join(windows, "C--Users-me-game")
+	writeJSONL(t, filepath.Join(proj, sessionID+".jsonl"), []map[string]any{
+		{"type": "user", "cwd": "/home/me/game", "gitBranch": "main", "message": map[string]any{"role": "user", "content": "go"}},
+	})
+	// The session folder holding the subagents is a link of its own.
+	subs := filepath.Join(t.TempDir(), sessionID)
+	writeJSONL(t, filepath.Join(subs, "subagents", "agent-"+agentID+".jsonl"), []map[string]any{user("sub")})
+	if err := os.Symlink(subs, filepath.Join(proj, sessionID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{
+		"-home-me-game":    proj,
+		"-home-me-game-2":  proj, // a second link to the same folder
+		"-mnt-d-unplugged": filepath.Join(windows, "gone"),
+	} {
+		if err := os.Symlink(target, filepath.Join(home, "projects", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ss, err := (&Provider{Home: home}).Discover(transcript.Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]*transcript.Session{}
+	for _, s := range ss {
+		byID[s.ID] = s
+	}
+	if len(ss) != 2 {
+		t.Fatalf("sessions = %d, want the linked session and its subagent", len(ss))
+	}
+	s := byID[sessionID]
+	if s == nil || s.CWD != "/home/me/game" || len(s.Files) != 1 || !strings.HasPrefix(s.Files[0], filepath.Join(home, "projects")) {
+		t.Fatalf("session = %+v, want one log read through the link", s)
+	}
+	if sub := byID[agentID]; sub == nil || sub.ParentID != sessionID {
+		t.Errorf("subagent = %+v", sub)
+	}
+}

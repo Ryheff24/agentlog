@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Ryheff24/agentlog/internal/jsonl"
+	"github.com/Ryheff24/agentlog/internal/logdir"
 	"github.com/Ryheff24/agentlog/internal/transcript"
 )
 
@@ -71,11 +72,14 @@ func (p *Provider) Discover(q transcript.Query) ([]*transcript.Session, error) {
 	// in each folder too.
 	subs := map[string][]*transcript.Session{}
 	var subIDs []string
+	// A project folder can be a link (WSL linking into the Windows profile).
+	// A link to a folder that is also listed under its own name is read once.
+	seen := logdir.Seen{}
 	for _, proj := range projects {
-		if !proj.IsDir() {
+		dir := filepath.Join(p.Roots()[0], proj.Name())
+		if !logdir.IsDir(p.Roots()[0], proj) || !seen.First(dir) {
 			continue
 		}
-		dir := filepath.Join(p.Roots()[0], proj.Name())
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -83,7 +87,7 @@ func (p *Provider) Discover(q transcript.Query) ([]*transcript.Session, error) {
 		for _, ent := range entries {
 			name := ent.Name()
 			switch {
-			case !ent.IsDir() && strings.HasSuffix(name, ".jsonl"):
+			case !logdir.IsDir(dir, ent) && strings.HasSuffix(name, ".jsonl"):
 				id := strings.TrimSuffix(name, ".jsonl")
 				s := p.stat(filepath.Join(dir, name), id, transcript.Query{ID: q.ID, Now: q.Now})
 				if s == nil {
@@ -94,7 +98,7 @@ func (p *Provider) Discover(q transcript.Query) ([]*transcript.Session, error) {
 					ids = append(ids, id)
 				}
 				logs[id] = append(logs[id], s)
-			case ent.IsDir():
+			case logdir.IsDir(dir, ent):
 				for _, sub := range p.subagents(filepath.Join(dir, name), name, q) {
 					key := sub.ParentID + "/" + sub.ID
 					if subs[key] == nil {

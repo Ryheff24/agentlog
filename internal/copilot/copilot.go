@@ -16,6 +16,7 @@ import (
 	"github.com/Ryheff24/agentlog/internal/clip"
 	"github.com/Ryheff24/agentlog/internal/generic"
 	"github.com/Ryheff24/agentlog/internal/jsonl"
+	"github.com/Ryheff24/agentlog/internal/logdir"
 	"github.com/Ryheff24/agentlog/internal/patch"
 	"github.com/Ryheff24/agentlog/internal/transcript"
 )
@@ -56,7 +57,7 @@ func (p *Provider) Discover(q transcript.Query) ([]*transcript.Session, error) {
 	}
 	var out []*transcript.Session
 	for _, d := range dirs {
-		if !d.IsDir() || !q.MatchID(d.Name()) {
+		if !logdir.IsDir(p.Roots()[0], d) || !q.MatchID(d.Name()) {
 			continue
 		}
 		dir := filepath.Join(p.Roots()[0], d.Name())

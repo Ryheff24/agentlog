@@ -6,7 +6,6 @@ package codex
 import (
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Ryheff24/agentlog/internal/jsonl"
+	"github.com/Ryheff24/agentlog/internal/logdir"
 	"github.com/Ryheff24/agentlog/internal/transcript"
 )
 
@@ -128,21 +128,17 @@ type page struct {
 // of a matching thread are included, however old.
 func (p *Provider) Discover(q transcript.Query) ([]*transcript.Session, error) {
 	files := map[string][]string{} // thread id (from file name) -> pages
-	for _, root := range p.Roots() {
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			name := d.Name()
-			if !strings.HasPrefix(name, "rollout-") || !jsonl.IsLog(name) {
-				return nil
-			}
-			if tid := threadIDFromName(name); q.MatchID(tid) {
-				files[tid] = append(files[tid], path)
-			}
-			return nil
-		})
-	}
+	// The sessions folder, or a year or day inside it, can be a link (WSL
+	// sharing the Windows profile's history), so the walk follows links.
+	logdir.Walk(p.Roots(), func(path string) {
+		name := filepath.Base(path)
+		if !strings.HasPrefix(name, "rollout-") || !jsonl.IsLog(name) {
+			return
+		}
+		if tid := threadIDFromName(name); q.MatchID(tid) {
+			files[tid] = append(files[tid], path)
+		}
+	})
 
 	var pages []*page
 	for _, paths := range files {

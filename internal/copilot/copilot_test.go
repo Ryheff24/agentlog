@@ -407,3 +407,20 @@ func TestLoadAssistantMessagesWithNothingInTheClear(t *testing.T) {
 		t.Errorf("ignored = %v, want the tool-call turn and the empty turn counted", tr.Ignored)
 	}
 }
+
+// A session folder that is a link to one elsewhere is still a session.
+func TestDiscoverFollowsALinkedSessionFolder(t *testing.T) {
+	elsewhere := t.TempDir()
+	writeEvents(t, elsewhere, []map[string]any{{"type": "session.start", "data": map[string]any{}}})
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "session-state"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(elsewhere, "session-state", sessionID), filepath.Join(home, "session-state", sessionID)); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := (&Provider{Home: home}).Discover(transcript.Query{})
+	if err != nil || len(ss) != 1 || ss[0].ID != sessionID {
+		t.Fatalf("Discover() = %v, %v; want the linked session", ss, err)
+	}
+}

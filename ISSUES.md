@@ -42,7 +42,11 @@ commit that fixes it; that commit is the record.
   for that to be done properly. Its check for a session working on agentlog
   itself still looks for `module agentlog` in `go.mod`, which the module
   rename to `github.com/Ryheff24/agentlog` broke; the path-name fallbacks still
-  catch a checkout named `agentlog`.
+  catch a checkout named `agentlog`. Its walk of the log folders also doesn't
+  follow links, so under WSL, where a project's Claude folder or
+  `~/.codex/sessions` links into the Windows profile, it misses those logs.
+  agentlog's own discovery follows them (`internal/logdir`); `agentlog-usage`
+  should get the same when it is folded in, without sharing the reader.
 
 - **A Claude subagent can hide its parent.** Claude Code subagents inherit the
   parent's `CLAUDE_CODE_SESSION_ID`, so when a subagent runs agentlog, the

@@ -906,3 +906,43 @@ func TestLoadIgnoresAccountRecords(t *testing.T) {
 		t.Errorf("Ignored = %v, want session-owner twice and history-suppression once", tr.Ignored)
 	}
 }
+
+// A log beside a continuation can be a link. Its time is the time of the log
+// it leads to, so an old log is not read for the continued-in record because
+// its link is new.
+func TestLoadJudgesALinkedLogBesideItByItsTarget(t *testing.T) {
+	const before = "aaaa0000-1111-4222-8333-444455556666"
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), before+".jsonl")
+	writeJSONL(t, target, []map[string]any{withUUID(user("start"), "u0", ""),
+		{"type": "continued-in", "sessionId": before, "continuedInSessionId": sessionID}})
+	old := t0.Add(-48 * time.Hour)
+	if err := os.Chtimes(target, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, before+".jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	boundary := withUUID(map[string]any{"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted"}, "c1", "")
+	path := filepath.Join(dir, sessionID+".jsonl")
+	writeJSONL(t, path, []map[string]any{boundary, withUUID(user("This session is being continued from a previous conversation."), "s1", "c1")})
+	tr, err := (&Provider{}).Load(&transcript.Session{ID: sessionID, Files: []string{path}, Started: t0}, transcript.Load{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Session.ContinuedFrom != "" {
+		t.Errorf("continued from %q, a log last written two days before this session began", tr.Session.ContinuedFrom)
+	}
+
+	// Written after the session began, the same link is the predecessor.
+	if err := os.Chtimes(target, t0, t0); err != nil {
+		t.Fatal(err)
+	}
+	tr, err = (&Provider{}).Load(&transcript.Session{ID: sessionID, Files: []string{path}, Started: t0}, transcript.Load{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Session.ContinuedFrom != before {
+		t.Errorf("continued from %q, want %q", tr.Session.ContinuedFrom, before)
+	}
+}
