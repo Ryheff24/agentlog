@@ -10,6 +10,7 @@ internal/engine        100.0%    235 statements
 internal/flat           99.5%    206 statements
 internal/generic       100.0%     50 statements
 internal/jsonl          98.7%    152 statements
+internal/logdir        100.0%     26 statements
 internal/monitor        96.4%     55 statements
 internal/patch          98.6%     71 statements
 internal/private        95.8%     24 statements

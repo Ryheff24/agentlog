@@ -219,7 +219,8 @@ func predecessor(s *transcript.Session, carried string) string {
 		if !ok || de.IsDir() || id == s.ID {
 			continue
 		}
-		if info, err := de.Info(); err != nil || (!s.Started.IsZero() && info.ModTime().Before(s.Started.Add(-time.Hour))) {
+		// Stat, not the entry's own info: a linked log's time is its target's.
+		if info, err := os.Stat(filepath.Join(dir, de.Name())); err != nil || (!s.Started.IsZero() && info.ModTime().Before(s.Started.Add(-time.Hour))) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, de.Name()))

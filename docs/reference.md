@@ -314,6 +314,14 @@ history began to be read. A rollout that cannot be decompressed is not
 skipped: its thread is still listed, opening it names the file that failed,
 and a thread with one damaged page shows the rest with a note naming it.
 
+Links in the log folders are followed. Under WSL a project's folder in
+`~/.claude/projects`, or `~/.codex/sessions` or a year inside it, is often a
+link into the Windows profile so both installs share one history; the
+sessions behind it are listed like any other, under the path written through
+the link. A folder reached both by its own name and through a link, or
+through two links, is read once, and a link back up the tree ends the walk
+there. A link that leads nowhere (a drive that isn't mounted) is passed over.
+
 ## Settings
 
 These are for the person who runs agentlog, not for agents: an agent never

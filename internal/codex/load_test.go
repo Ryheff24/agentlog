@@ -288,3 +288,35 @@ func TestTokenCountInAnUnreadableShape(t *testing.T) {
 		t.Errorf("Limits = %+v", u.Limits)
 	}
 }
+
+// Under WSL ~/.codex/sessions can be a link into the Windows profile, and a
+// year inside it a link to an older drive. Every thread behind the links is
+// found, spelt through them.
+func TestDiscoverFollowsLinkedSessionFolders(t *testing.T) {
+	windows := t.TempDir()
+	first := writeRollout(t, windows, "rollout-2026-09-15T14-00-00-"+threadID+".jsonl", []rec{meta(threadID, nil)})
+	older := t.TempDir()
+	writeRollout(t, older, "rollout-2026-09-15T14-00-00-"+childID+".jsonl", []rec{meta(childID, nil)})
+	if err := os.Rename(filepath.Join(older, "sessions", "2026"), filepath.Join(older, "2025")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(older, "2025"), filepath.Join(windows, "sessions", "2025")); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	if err := os.Symlink(filepath.Join(windows, "sessions"), filepath.Join(home, "sessions")); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := (&Provider{Home: home}).Discover(transcript.Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, s := range ss {
+		files[s.ID] = s.File()
+	}
+	want := filepath.Join(home, "sessions", "2026", "09", "15", filepath.Base(first))
+	if len(ss) != 2 || files[threadID] != want || files[childID] == "" {
+		t.Fatalf("threads = %v, want both, %s spelt %s", files, threadID, want)
+	}
+}

@@ -2,13 +2,13 @@ package shapes
 
 import (
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/Ryheff24/agentlog/internal/jsonl"
+	"github.com/Ryheff24/agentlog/internal/logdir"
 )
 
 // Harvest reads real logs and returns one redacted example of every record
@@ -24,10 +24,7 @@ type Harvest struct {
 
 // Run walks the roots newest first and collects shapes.
 func (h Harvest) Run() ([]Shape, error) {
-	files, err := logs(h.Roots, h.Files)
-	if err != nil {
-		return nil, err
-	}
+	files := logs(h.Roots, h.Files)
 	found := map[string]Shape{}
 	per := map[string]int{} // record type -> shapes kept, so that one type with
 	if h.Per <= 0 {         // a free-form payload cannot fill the fixtures
@@ -63,28 +60,22 @@ func (h Harvest) Run() ([]Shape, error) {
 const perType = 4
 
 // logs lists the JSONL files under the roots, newest first.
-func logs(roots []string, limit int) ([]string, error) {
+func logs(roots []string, limit int) []string {
 	type file struct {
 		path string
 		mod  int64
 	}
 	var all []file
-	for _, root := range roots {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
-				return nil //nolint:nilerr // an unreadable directory is skipped, not fatal
-			}
-			info, err := d.Info()
-			if err != nil {
-				return nil
-			}
-			all = append(all, file{path, info.ModTime().UnixNano()})
-			return nil
-		})
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
+	// Linked folders are followed, as discovery does, and a linked log's
+	// time is its target's.
+	logdir.Walk(roots, func(path string) {
+		if !strings.HasSuffix(path, ".jsonl") {
+			return
 		}
-	}
+		if info, err := os.Stat(path); err == nil {
+			all = append(all, file{path, info.ModTime().UnixNano()})
+		}
+	})
 	sort.Slice(all, func(i, j int) bool { return all[i].mod > all[j].mod })
 	if limit > 0 && len(all) > limit {
 		all = all[:limit]
@@ -93,7 +84,7 @@ func logs(roots []string, limit int) ([]string, error) {
 	for i, f := range all {
 		out[i] = f.path
 	}
-	return out, nil
+	return out
 }
 
 // Merge adds newly harvested shapes to the ones already recorded. Nothing is
