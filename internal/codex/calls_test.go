@@ -269,3 +269,14 @@ func TestSpawnOutputNamesTheChild(t *testing.T) {
 		t.Errorf("spawn = agent %q id %q pending %v", e.Agent, e.AgentID, e.Pending)
 	}
 }
+
+// Newer versions put the task name in the spawn's output, not its call.
+func TestSpawnOutputNamesTheTask(t *testing.T) {
+	tr := loadRecs(t,
+		call(1, "spawn_agent", "c1", map[string]any{"agent_type": "worker", "message": "audit"}),
+		output(2, "c1", `{"agent_id":"`+childID+`","task_name":"parser_audit"}`),
+	)
+	if e := tr.Events[0]; e.AgentID != childID || e.Agent != "parser_audit" {
+		t.Errorf("spawn = agent %q id %q", e.Agent, e.AgentID)
+	}
+}

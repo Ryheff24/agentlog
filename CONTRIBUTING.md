@@ -39,9 +39,9 @@ go test ./...
 scripts/coverage.sh --check
 ```
 
-CI runs the first three, plus govulncheck, on macOS and Linux. CI runners
-have no harness logs, so the coverage baseline is checked locally. If you
-don't have the logs to run it, say so in the pull request.
+CI runs the first three, plus govulncheck, on macOS and Linux. The coverage
+check doesn't read your harness logs, so it gives the same numbers on any
+machine; run it locally before opening the pull request.
 
 Then:
 

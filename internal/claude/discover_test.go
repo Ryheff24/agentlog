@@ -268,3 +268,43 @@ func TestDiscoverFollowsALinkedProjectFolder(t *testing.T) {
 		t.Errorf("subagent = %+v", sub)
 	}
 }
+
+// The logs are where the harness itself keeps them: $CLAUDE_CONFIG_DIR when it is set, or
+// ~/.claude.
+func TestNewFindsTheHarnessHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if got := New().Home; got != filepath.Join(home, ".claude") {
+		t.Errorf("Home = %q, want ~/.claude", got)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "/elsewhere")
+	if got := New().Home; got != "/elsewhere" {
+		t.Errorf("Home = %q, want $CLAUDE_CONFIG_DIR", got)
+	}
+}
+
+// A log Claude Code is writing can end in a half-written line when it is
+// listed. The line is passed over and the rest of the head still read.
+func TestDiscoverReadsAHeadEndingMidLine(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "projects", "-work-app", sessionID+".jsonl")
+	writeJSONL(t, path, []map[string]any{
+		{"type": "user", "cwd": "/work/app", "gitBranch": "main", "message": map[string]any{"role": "user", "content": "go"}},
+	})
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"type":"assistant","message":{"role":"assis`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	ss, err := (&Provider{Home: home}).Discover(transcript.Query{})
+	if err != nil || len(ss) != 1 {
+		t.Fatalf("Discover() = %v, %v", ss, err)
+	}
+	if s := ss[0]; s.CWD != "/work/app" || s.Branch != "main" || s.Started.IsZero() {
+		t.Errorf("session = cwd %q branch %q started %v", s.CWD, s.Branch, s.Started)
+	}
+}

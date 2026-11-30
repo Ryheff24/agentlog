@@ -946,3 +946,30 @@ func TestLoadJudgesALinkedLogBesideItByItsTarget(t *testing.T) {
 		t.Errorf("continued from %q, want %q", tr.Session.ContinuedFrom, before)
 	}
 }
+
+// Several prompts left in the queue are counted, and an empty one typed by
+// mistake is not a prompt.
+func TestLoadCountsEveryQueuedPromptLeftUnanswered(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "projects", "-work-shop", sessionID+".jsonl")
+	writeJSONL(t, path, []map[string]any{
+		user("start the audit"),
+		enqueue("  "),
+		enqueue("do not ship yet"),
+		enqueue("and update the docs"),
+		assistant(map[string]any{"type": "text", "text": "audit done"}),
+	})
+	tr, err := (&Provider{}).Load(&transcript.Session{ID: sessionID, Files: []string{path}}, transcript.Load{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unanswered := 0
+	for _, e := range tr.Events {
+		if e.Tag == "unanswered" {
+			unanswered++
+		}
+	}
+	if unanswered != 2 || len(tr.Notes) != 1 || !strings.Contains(tr.Notes[0], "2 prompts") {
+		t.Errorf("unanswered = %d, notes = %q; want 2 and a note counting them", unanswered, tr.Notes)
+	}
+}

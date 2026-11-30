@@ -300,3 +300,15 @@ func TestKindCountsCommandsNotMentions(t *testing.T) {
 		}
 	}
 }
+
+// Without the harnesses' variables the roots are under the home directory.
+func TestRootsDefaultToTheHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	c, x := Roots()
+	if c != filepath.Join(home, ".claude", "projects") || x != filepath.Join(home, ".codex", "sessions") {
+		t.Errorf("Roots() = %q, %q", c, x)
+	}
+}
